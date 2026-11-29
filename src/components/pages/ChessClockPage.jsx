@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Play, Square, Pause, PlayCircle, Volume2, VolumeX } from 'lucide-react';
+import { playBeep, playTick } from '../../utils/timerSound';
 
 export default function ChessClockPage() {
   const [isSetup, setIsSetup] = useState(true);
@@ -41,44 +42,6 @@ export default function ChessClockPage() {
   function getDisplayName(index) {
     return playerNames[index]?.trim() || `玩家 ${index + 1}`;
   }
-
-  // 嗶嗶聲
-  const playBeep = (isLong = false) => {
-    try {
-      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      const oscillator = audioCtx.createOscillator();
-      const gainNode = audioCtx.createGain();
-      oscillator.type = isLong ? 'square' : 'sine';
-      oscillator.frequency.setValueAtTime(isLong ? 500 : 880, audioCtx.currentTime);
-      gainNode.gain.setValueAtTime(isLong ? 0.3 : 0.12, audioCtx.currentTime);
-      gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + (isLong ? 1.0 : 0.2));
-      oscillator.connect(gainNode);
-      gainNode.connect(audioCtx.destination);
-      oscillator.start();
-      oscillator.stop(audioCtx.currentTime + (isLong ? 1.0 : 0.2));
-    } catch (e) {
-      console.warn('Audio play failed', e);
-    }
-  };
-
-  // 滴答聲
-  const playTick = () => {
-    try {
-      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      const oscillator = audioCtx.createOscillator();
-      const gainNode = audioCtx.createGain();
-      oscillator.type = 'sine';
-      oscillator.frequency.setValueAtTime(1100, audioCtx.currentTime);
-      gainNode.gain.setValueAtTime(0.18, audioCtx.currentTime);
-      gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.07);
-      oscillator.connect(gainNode);
-      gainNode.connect(audioCtx.destination);
-      oscillator.start();
-      oscillator.stop(audioCtx.currentTime + 0.07);
-    } catch (e) {
-      console.warn('Audio play failed', e);
-    }
-  };
 
   useEffect(() => {
     if (!isRunning || timeLeft === 0) return;

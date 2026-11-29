@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Play, Pause, Square, Hourglass as HourglassIcon } from 'lucide-react';
+import { Play, Pause, Square, Volume2, VolumeX } from 'lucide-react';
+import { playBeep, playTick } from '../../utils/timerSound';
 
 const PRESETS = [
   { label: '15秒', value: 15 },
@@ -20,6 +21,22 @@ export default function HourglassPage() {
 
   const timerRef = useRef(null);
   const lastUpdateRef = useRef(Date.now());
+
+  // 倒數提示音（跟棋鐘一樣）
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundType, setSoundType] = useState('beep'); // 'beep' | 'tick'
+  const [soundThreshold, setSoundThreshold] = useState(10);
+  const activeRef = useRef(false); // 使用者按了開始、還沒按停止／換時間
+  const prevSecRef = useRef(Math.ceil(timeLeft));
+  const sec = Math.ceil(timeLeft);
+
+  useEffect(() => {
+    const prev = prevSecRef.current;
+    prevSecRef.current = sec;
+    if (!activeRef.current || !soundEnabled || sec >= prev) return;
+    if (sec === 0) { playBeep(true); activeRef.current = false; }
+    else if (sec <= soundThreshold) soundType === 'tick' ? playTick() : playBeep(false);
+  }, [sec]);
 
   useEffect(() => {
     if (isRunning && timeLeft > 0) {
@@ -47,15 +64,18 @@ export default function HourglassPage() {
 
   const handleStartPause = () => {
     if (timeLeft <= 0) return;
+    activeRef.current = true;
     setIsRunning(!isRunning);
   };
 
   const handleStop = () => {
+    activeRef.current = false;
     setIsRunning(false);
     setTimeLeft(totalTime);
   };
 
   const setPreset = (sec) => {
+    activeRef.current = false;
     setIsRunning(false);
     setTotalTime(sec);
     setTimeLeft(sec);
@@ -68,6 +88,7 @@ export default function HourglassPage() {
     const s = parseInt(inputSeconds) || 0;
     const totalSec = m * 60 + s;
     if (totalSec > 0) {
+      activeRef.current = false;
       setIsRunning(false);
       setTotalTime(totalSec);
       setTimeLeft(totalSec);
@@ -111,6 +132,47 @@ export default function HourglassPage() {
         >
           設定
         </button>
+      </div>
+
+      {/* 倒數提示音 */}
+      <div style={{ background: '#fff', borderRadius: 16, padding: 16, marginBottom: 16, border: '1px solid #e5e7eb' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ fontWeight: 700, color: '#57534e' }}>倒數提示音</div>
+          <button
+            onClick={() => setSoundEnabled(v => !v)}
+            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 14px', borderRadius: 999, fontWeight: 700, fontSize: 14, cursor: 'pointer', background: soundEnabled ? '#fef3c7' : '#f5f5f4', color: soundEnabled ? '#d97706' : '#a8a29e', border: soundEnabled ? '1px solid #f59e0b' : '1px solid #e7e5e4' }}
+          >
+            {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+            {soundEnabled ? '開啟' : '關閉'}
+          </button>
+        </div>
+        {soundEnabled && (
+          <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', gap: 8 }}>
+              {[{ value: 'beep', label: '嗶嗶聲' }, { value: 'tick', label: '滴答聲' }].map(opt => (
+                <button
+                  key={opt.value}
+                  onClick={() => setSoundType(opt.value)}
+                  style={{ flex: 1, padding: '10px 0', borderRadius: 12, fontWeight: 700, fontSize: 14, cursor: 'pointer', background: soundType === opt.value ? '#fef3c7' : '#fafaf9', color: soundType === opt.value ? '#d97706' : '#78716c', border: soundType === opt.value ? '2px solid #f59e0b' : '2px solid #e7e5e4' }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div style={{ fontSize: 13, color: '#78716c' }}>從最後幾秒開始提示</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              {[3, 5, 10, 15, 20].map(s => (
+                <button
+                  key={s}
+                  onClick={() => setSoundThreshold(s)}
+                  style={{ padding: '6px 10px', borderRadius: 8, fontWeight: 700, fontSize: 13, cursor: 'pointer', background: soundThreshold === s ? '#f59e0b' : '#f5f5f4', color: soundThreshold === s ? '#fff' : '#57534e', border: '1px solid ' + (soundThreshold === s ? '#f59e0b' : '#e7e5e4') }}
+                >
+                  {s}秒
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 動畫區 */}
