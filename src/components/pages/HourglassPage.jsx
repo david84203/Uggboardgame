@@ -26,6 +26,7 @@ export default function HourglassPage() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [soundType, setSoundType] = useState('beep'); // 'beep' | 'tick'
   const [soundThreshold, setSoundThreshold] = useState(10);
+  const [customSec, setCustomSec] = useState(''); // 自訂提示秒數（輸入框文字）
   const activeRef = useRef(false); // 使用者按了開始、還沒按停止／換時間
   const prevSecRef = useRef(Math.ceil(timeLeft));
   const sec = Math.ceil(timeLeft);
@@ -161,15 +162,25 @@ export default function HourglassPage() {
             </div>
             <div style={{ fontSize: 13, color: '#78716c' }}>從最後幾秒開始提示</div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              {[3, 5, 10, 15, 20].map(s => (
+              {[3, 5, 10].map(s => (
                 <button
                   key={s}
-                  onClick={() => setSoundThreshold(s)}
-                  style={{ padding: '6px 10px', borderRadius: 8, fontWeight: 700, fontSize: 13, cursor: 'pointer', background: soundThreshold === s ? '#f59e0b' : '#f5f5f4', color: soundThreshold === s ? '#fff' : '#57534e', border: '1px solid ' + (soundThreshold === s ? '#f59e0b' : '#e7e5e4') }}
+                  onClick={() => { setSoundThreshold(s); setCustomSec(''); }}
+                  style={{ padding: '6px 10px', borderRadius: 8, fontWeight: 700, fontSize: 13, cursor: 'pointer', background: soundThreshold === s && customSec === '' ? '#f59e0b' : '#f5f5f4', color: soundThreshold === s && customSec === '' ? '#fff' : '#57534e', border: '1px solid ' + (soundThreshold === s && customSec === '' ? '#f59e0b' : '#e7e5e4') }}
                 >
                   {s}秒
                 </button>
               ))}
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '3px 8px', borderRadius: 8, fontWeight: 700, fontSize: 13, background: customSec === '' ? '#f5f5f4' : '#f59e0b', color: customSec === '' ? '#57534e' : '#fff', border: '1px solid ' + (customSec === '' ? '#e7e5e4' : '#f59e0b') }}>
+                自訂
+                <input
+                  type="number" min="1" max="99" inputMode="numeric"
+                  value={customSec}
+                  onChange={e => { setCustomSec(e.target.value); const v = parseInt(e.target.value, 10); if (v > 0) setSoundThreshold(Math.min(99, v)); }}
+                  style={{ width: 44, padding: '2px 4px', borderRadius: 6, border: '1px solid #d6d3d1', textAlign: 'center', fontSize: 14, fontWeight: 700, color: '#1c1917' }}
+                />
+                秒
+              </label>
             </div>
           </div>
         )}

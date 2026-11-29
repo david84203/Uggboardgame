@@ -14,6 +14,7 @@ export default function ChessClockPage() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [soundType, setSoundType] = useState('beep'); // 'beep' | 'tick'
   const [soundThreshold, setSoundThreshold] = useState(10);
+  const [customSec, setCustomSec] = useState(''); // 自訂提示秒數（輸入框文字）
 
   // 計時狀態（帶入聲音設定的快照，避免設定變更影響進行中的計時）
   const soundSettingsRef = useRef({ soundEnabled, soundType, soundThreshold });
@@ -233,12 +234,12 @@ export default function ChessClockPage() {
                   <div>
                     <p className="text-sm text-stone-500 mb-2">從最後幾秒開始提示</p>
                     <div className="flex gap-2 flex-wrap">
-                      {[3, 5, 10, 15, 20].map(s => (
+                      {[3, 5, 10].map(s => (
                         <button
                           key={s}
-                          onClick={() => setSoundThreshold(s)}
+                          onClick={() => { setSoundThreshold(s); setCustomSec(''); }}
                           className={`px-3 py-1.5 rounded-lg text-sm font-bold border transition-colors ${
-                            soundThreshold === s
+                            soundThreshold === s && customSec === ''
                               ? 'bg-orange-500 text-white border-orange-500'
                               : 'bg-stone-100 text-stone-600 border-stone-200 hover:bg-stone-200'
                           }`}
@@ -246,6 +247,20 @@ export default function ChessClockPage() {
                           {s} 秒
                         </button>
                       ))}
+                      <label className={`flex items-center gap-1 px-2 py-1 rounded-lg text-sm font-bold border ${
+                        customSec === ''
+                          ? 'bg-stone-100 text-stone-600 border-stone-200'
+                          : 'bg-orange-500 text-white border-orange-500'
+                      }`}>
+                        自訂
+                        <input
+                          type="number" min="1" max="99" inputMode="numeric"
+                          value={customSec}
+                          onChange={e => { setCustomSec(e.target.value); const v = parseInt(e.target.value, 10); if (v > 0) setSoundThreshold(Math.min(99, v)); }}
+                          className="w-12 px-1 py-0.5 rounded text-center text-stone-800 bg-white border border-stone-300"
+                        />
+                        秒
+                      </label>
                     </div>
                   </div>
                 </div>
