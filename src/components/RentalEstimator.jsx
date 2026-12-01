@@ -162,7 +162,7 @@ export default function RentalEstimator({ allGames = [], onClose }) {
 
           <div className="bg-orange-50 border border-orange-100 rounded-xl px-3 py-2.5 text-xs text-orange-600 space-y-1">
             <p>・押金為遊戲定價總和，歸還時全額退還</p>
-            <p>・租金每 $500 收 $50（未滿 $500 以 $500 計）</p>
+            <p>・租金每 $500 收 $50，未滿 $500 以 $500 計（例：定價 $600 收 $100）</p>
             <p>・此為試算結果，僅供參考；租借請至烏嘎嘎櫃台辦理</p>
           </div>
         </div>
