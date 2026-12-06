@@ -51,6 +51,7 @@ export function useUpcomingShifts(staffId, take = 3) {
 export default function useSchedule(from, to) {
   const [shifts, setShifts] = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     if (!from || !to) return
@@ -68,11 +69,12 @@ export default function useSchedule(from, to) {
       },
       (err) => {
         console.warn('讀取排班失敗:', err)
+        setError(`讀取排班失敗：${err?.code || err?.message || ''}`)
         setLoading(false)
       }
     )
     return unsub
   }, [from, to])
 
-  return { shifts, loading }
+  return { shifts, loading, error }
 }

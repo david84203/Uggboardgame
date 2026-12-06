@@ -9,9 +9,10 @@ function formatDate(ts) {
 }
 
 export default function GameLeaderboard({ gameName }) {
-  const { leaderboard, loading } = useGameLeaderboard(gameName)
+  const { leaderboard, loading, error } = useGameLeaderboard(gameName)
   const [expanded, setExpanded] = useState(null)
 
+  if (error) return <p className="mb-6 text-xs text-rose-500">{error}</p>
   if (loading || leaderboard.length === 0) return null
 
   return (

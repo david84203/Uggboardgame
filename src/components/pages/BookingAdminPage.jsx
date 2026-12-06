@@ -5,11 +5,8 @@ import {
   createBooking, validateBooking, generateSlots, todayStr, maxDateStr, FLOOR_OPTIONS,
   pastNoShows, setNoShow,
 } from '../../utils/booking'
-import { syncBooking, isSyncConfigured } from '../../utils/bookingSync'
-import { getLiffProfile } from '../../utils/liff'
-
-// 店長本人的 LINE userId：從 LINE 通知點進來時免打 GM 直接放行
-const OWNER_LINE_ID = import.meta.env.VITE_OWNER_LINE_ID || ''
+import { syncBooking } from '../../utils/bookingSync'
+import { authHeaders } from '../../utils/auth'
 
 const card = 'bg-white border border-stone-200 rounded-2xl'
 const field = 'w-full px-3 py-2.5 rounded-xl border border-stone-200 bg-white text-base text-stone-800 focus:outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 transition'
@@ -58,7 +55,7 @@ function SendLineBox({ b }) {
     try {
       const r = await fetch(SEND_LINE_API, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
         body: JSON.stringify({ bookingId: b.id, text }),
       })
       const j = await r.json().catch(() => ({}))
@@ -266,30 +263,16 @@ function NewBookingForm({ onDone, onClose }) {
   )
 }
 
-export default function BookingAdminPage({ onNavigate }) {
+export default function BookingAdminPage({ session, onNavigate }) {
   const [data, setData] = useState({ pending: [], upcoming: [], noShows: [] })
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState(null)
   const [toast, setToast] = useState('')
   const [adding, setAdding] = useState(false)
 
-  // 守門：已用 GM 登入，或在 LINE 裡以店長本人身分開啟
-  const [authed, setAuthed] = useState(() => {
-    try { return !!JSON.parse(sessionStorage.getItem('ugg_member') || 'null')?.isGM } catch { return false }
-  })
-  const [checking, setChecking] = useState(() => {
-    try { return !JSON.parse(sessionStorage.getItem('ugg_member') || 'null')?.isGM } catch { return true }
-  })
-
-  useEffect(() => {
-    if (authed) { setChecking(false); return }
-    let alive = true
-    getLiffProfile()
-      .then(p => { if (alive && OWNER_LINE_ID && p?.userId === OWNER_LINE_ID) setAuthed(true) })
-      .catch(() => {})
-      .finally(() => { if (alive) setChecking(false) })
-    return () => { alive = false }
-  }, [authed])
+  // 守門：登入 token 的 role 是 owner（在 LINE 裡以店長本人身分開啟，由伺服器驗過）
+  const authed = session.role === 'owner'
+  const checking = !session.ready
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -374,7 +357,7 @@ export default function BookingAdminPage({ onNavigate }) {
       <div className="flex flex-col items-center justify-center min-h-[60vh] px-6 text-center">
         <Lock className="w-10 h-10 text-stone-300 mb-3" strokeWidth={1.5} />
         <h2 className="text-lg font-bold text-stone-700">這是店家管理頁面</h2>
-        <p className="text-sm text-stone-500 mt-2">請先到會員專區，姓名輸入 GM 登入</p>
+        <p className="text-sm text-stone-500 mt-2">請用店長本人的 LINE 開啟 APP（會自動登入管理員）</p>
         {onNavigate && (
           <button onClick={() => onNavigate('member')}
             className="mt-5 px-6 py-3 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 text-white font-bold text-sm shadow-sm shadow-orange-200 hover:opacity-90 transition">
@@ -408,13 +391,6 @@ export default function BookingAdminPage({ onNavigate }) {
           onClose={() => setAdding(false)}
           onDone={msg => { setAdding(false); setToast(msg); load() }}
         />
-      )}
-
-      {!isSyncConfigured() && (
-        <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-sm text-amber-700">
-          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-          <span>尚未連上 Google 日曆（缺 VITE_GAS_BOOKING_URL），確認預約仍可用，但要自己補行程。</span>
-        </div>
       )}
 
       {toast && (

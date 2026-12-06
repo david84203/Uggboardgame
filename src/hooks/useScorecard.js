@@ -12,6 +12,7 @@ export async function uploadScorecard(data) {
 export function useGameLeaderboard(gameName) {
   const [leaderboard, setLeaderboard] = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     if (!gameName) { setLoading(false); return }
@@ -32,9 +33,14 @@ export function useGameLeaderboard(gameName) {
       })
       entries.sort((a, b) => b.total - a.total)
       setLeaderboard(entries.slice(0, 10))
+      setError('')
+      setLoading(false)
+    }, err => {
+      console.warn('讀取排行榜失敗:', err)
+      setError(`排行榜讀取失敗：${err?.code || err?.message || ''}`)
       setLoading(false)
     })
   }, [gameName])
 
-  return { leaderboard, loading }
+  return { leaderboard, loading, error }
 }

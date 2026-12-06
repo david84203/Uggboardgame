@@ -7,7 +7,7 @@
  * ── 安裝步驟 ──────────────────────────────────────────────────────────────
  * 1. 到 https://script.google.com 建立新專案，把整份檔案貼進去。
  * 2. 左側「專案設定」→ 指令碼屬性，新增：
- *      BOOKING_SECRET  = 自己想一組字串（跟 .env 的 VITE_GAS_BOOKING_SECRET 一致）
+ *      BOOKING_SECRET  = 自己想一組字串（跟 Vercel 伺服器 env 的 GAS_BOOKING_SECRET 一致，只放伺服器）
  *      LINE_TOKEN      = LINE Channel Access Token（沒有這列就不會發任何 LINE 訊息）
  *      OWNER_LINE_ID   = 店長自己的 userId，有新預約會推到你跟官方帳號的聊天室
  *                        （LINE Developers Console → Messaging API 分頁 → Your user ID）

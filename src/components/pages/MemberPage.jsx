@@ -1,35 +1,22 @@
 import { useState, useEffect } from 'react'
-import { collection, query, where, getDocs, addDoc, doc, updateDoc } from 'firebase/firestore'
+import { collection, query, where, getDocs } from 'firebase/firestore'
 import { db } from '../../firebase/config'
 import { calcLevel, calcNextLevel, LEVELS, EXP_RULES } from '../../utils/exp'
-import { getLiffProfile } from '../../utils/liff'
-import { findStaffByPhone, findStaffByLineUserId, bindStaffLine } from '../../utils/staffAuth'
+import { getLiffIdToken } from '../../utils/liff'
+import { loginMember, loginStaff, loginLine, loginErrorText, logout, memberApi, getIdToken } from '../../utils/auth'
 import { Star, Calendar, ChevronDown, ChevronUp, Search, X } from 'lucide-react'
 import GameCard from '../GameCard'
 import RentalEstimator from '../RentalEstimator'
 import useMemberGames from '../../hooks/useMemberGames'
 
 // ── 登入表單 ──────────────────────────────────────────────────────────────────
-const GM_MEMBER = {
-  id: 'gm-admin',
-  name: 'GM',
-  nickname: '管理員',
-  memberId: '0000',
-  phone: 'GM_NO_PHONE',
-  birthday: '',
-  exp: 9999,
-  shoppingCredit: 0,
-  isGM: true,
-}
-
-function LoginForm({ onLogin, loading, error }) {
+// binding＝在 LINE 內第一次使用：先用姓名＋手機登入，成功後把這個 LINE 綁到會員（之後自動登入）
+function LoginForm({ onLogin, loading, error, binding = false }) {
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
-  const isGM = name.trim().toUpperCase() === 'GM'
 
   function handleSubmit(e) {
     e.preventDefault()
-    if (isGM) { onLogin('GM', ''); return }
     if (name.trim() && phone.trim()) onLogin(name.trim(), phone.trim())
   }
 
@@ -37,9 +24,10 @@ function LoginForm({ onLogin, loading, error }) {
     <div className="flex flex-col items-center justify-center min-h-[60vh] px-6">
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
-          <div className="text-4xl mb-3">👤</div>
-          <h2 className="text-xl font-bold text-stone-800">會員專區</h2>
-          <p className="text-sm text-stone-500 mt-1">輸入姓名與手機號碼查詢會員資料</p>
+          <div className="text-4xl mb-3">{binding ? '🔗' : '👤'}</div>
+          <h2 className="text-xl font-bold text-stone-800">{binding ? '綁定 LINE 帳號' : '會員專區'}</h2>
+          <p className="text-sm text-stone-500 mt-1">{binding ? '輸入姓名與手機號碼完成一次性綁定' : '輸入姓名與手機號碼查詢會員資料'}</p>
+          {binding && <p className="text-xs text-stone-400 mt-1">綁定後下次開啟自動登入</p>}
         </div>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -48,45 +36,6 @@ function LoginForm({ onLogin, loading, error }) {
               className="w-full px-4 py-3 rounded-2xl border border-stone-200 bg-white text-base text-stone-800 placeholder-stone-400 focus:outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 transition"
               style={{ touchAction: 'manipulation' }} />
           </div>
-          {!isGM && (
-            <div>
-              <label className="block text-sm font-medium text-stone-600 mb-1.5">手機號碼</label>
-              <input type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="請輸入手機號碼"
-                className="w-full px-4 py-3 rounded-2xl border border-stone-200 bg-white text-base text-stone-800 placeholder-stone-400 focus:outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 transition"
-                style={{ touchAction: 'manipulation' }} />
-            </div>
-          )}
-          {isGM && (
-            <p className="text-xs text-center text-orange-400">🔑 管理員模式，無需手機號碼</p>
-          )}
-          {error && <p className="text-sm text-red-500 text-center bg-red-50 rounded-xl py-2 px-4">{error}</p>}
-          <button type="submit" disabled={(!isGM && (!name.trim() || !phone.trim())) || loading}
-            className="w-full py-3 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 text-white font-bold text-base shadow-sm shadow-orange-200 hover:opacity-90 transition disabled:opacity-40">
-            {loading ? '查詢中…' : isGM ? '🎮 管理員登入' : '查詢會員資料'}
-          </button>
-        </form>
-      </div>
-    </div>
-  )
-}
-
-// ── LINE 綁定表單 ──────────────────────────────────────────────────────────────
-function LineBindingForm({ onBind, loading, error }) {
-  const [phone, setPhone] = useState('')
-  function handleSubmit(e) {
-    e.preventDefault()
-    if (phone.trim()) onBind(phone.trim())
-  }
-  return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] px-6">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <div className="text-4xl mb-3">🔗</div>
-          <h2 className="text-xl font-bold text-stone-800">綁定 LINE 帳號</h2>
-          <p className="text-sm text-stone-500 mt-1">輸入手機號碼完成一次性綁定</p>
-          <p className="text-xs text-stone-400 mt-1">綁定後下次開啟自動登入</p>
-        </div>
-        <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-stone-600 mb-1.5">手機號碼</label>
             <input type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="請輸入手機號碼"
@@ -94,12 +43,12 @@ function LineBindingForm({ onBind, loading, error }) {
               style={{ touchAction: 'manipulation' }} />
           </div>
           {error && <p className="text-sm text-red-500 text-center bg-red-50 rounded-xl py-2 px-4">{error}</p>}
-          <button type="submit" disabled={!phone.trim() || loading}
+          <button type="submit" disabled={!name.trim() || !phone.trim() || loading}
             className="w-full py-3 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 text-white font-bold text-base shadow-sm shadow-orange-200 hover:opacity-90 transition disabled:opacity-40">
-            {loading ? '綁定中…' : '完成綁定'}
+            {loading ? (binding ? '綁定中…' : '查詢中…') : binding ? '完成綁定' : '查詢會員資料'}
           </button>
         </form>
-        <p className="text-center text-xs text-stone-400 mt-6">還不是會員？請至烏嘎嘎桌遊現場辦理</p>
+        {binding && <p className="text-center text-xs text-stone-400 mt-6">還不是會員？請至烏嘎嘎桌遊現場辦理</p>}
       </div>
     </div>
   )
@@ -153,6 +102,21 @@ const SELF_ENTRY_EXP = 5   // 入場系統：expEarned = 5 + 朋友數
 
 function friendPrefix(name) { return `${name} 的朋友` }
 
+// 朋友入場數：會員本人走伺服器（api/member.js friends，不下載別人的入場紀錄）；
+// 管理員看別人的卡時用自己的身分直接查。回 { current: 目前在場, total: 累計, byKey: 每次入場的朋友數 }
+async function loadFriends(member, asOwner) {
+  if (!asOwner) {
+    const r = await memberApi('friends', { method: 'GET', token: await getIdToken() })
+    if (!r.ok) throw new Error(`朋友入場數讀取失敗（${r.status || '連線'}）`)
+    return r.data
+  }
+  const prefix = friendPrefix(member.name)
+  const snap = await getDocs(query(collection(db, 'sessions'), where('name', '>=', prefix), where('name', '<=', prefix + PREFIX_END)))
+  const byKey = {}
+  for (const d of snap.docs) { const k = sessionKey(d.data()); byKey[k] = (byKey[k] || 0) + 1 }
+  return { current: snap.docs.filter(d => d.data().status === 'in').length, total: snap.size, byKey }
+}
+
 // 同行朋友的 session 與本人共用同一個 checkInTime，用它當分組鍵
 function sessionKey(s) { return s.checkInTime?.seconds ?? s.date }
 
@@ -190,18 +154,18 @@ function MemberCard({ member, onLogout, allGames = [], onNavigate }) {
   const [targetMember, setTargetMember] = useState(null)
   const displayMember = targetMember || member
 
-  // GM 才需要知道有幾筆預約等著確認
+  // 管理員才需要知道有幾筆預約等著確認
   const [pendingBookings, setPendingBookings] = useState(0)
   useEffect(() => {
-    if (!displayMember.isGM) { setPendingBookings(0); return }
+    if (!displayMember.isOwner) { setPendingBookings(0); return }
     getDocs(query(collection(db, 'bookings'), where('status', '==', 'pending')))
       .then(snap => setPendingBookings(snap.size))
       .catch(err => console.warn('load pending bookings failed', err))
-  }, [displayMember.isGM])
+  }, [displayMember.isOwner])
 
   const realExp = displayMember.exp || 0
   const [previewLevel, setPreviewLevel] = useState(null)
-  const exp = (displayMember.isGM && previewLevel !== null) ? LEVELS[previewLevel].minExp : realExp
+  const exp = (displayMember.isOwner && previewLevel !== null) ? LEVELS[previewLevel].minExp : realExp
   const level = calcLevel(exp)
   const nextLevel = calcNextLevel(exp)
   const progress = nextLevel ? ((exp - level.minExp) / (nextLevel.minExp - level.minExp)) * 100 : 100
@@ -242,13 +206,13 @@ function MemberCard({ member, onLogout, allGames = [], onNavigate }) {
   // 租金試算
   const [showEstimator, setShowEstimator] = useState(false)
 
-  // GM 搜尋會員功能
+  // 管理員搜尋會員功能
   const [searchQuery, setSearchQuery] = useState('')
   const [isSearching, setIsSearching] = useState(false)
   const [searchError, setSearchError] = useState('')
   const [searchResults, setSearchResults] = useState([])
 
-  async function handleGMSearch(e) {
+  async function handleOwnerSearch(e) {
     e.preventDefault()
     if (!searchQuery.trim()) {
       setTargetMember(null)
@@ -261,17 +225,17 @@ function MemberCard({ member, onLogout, allGames = [], onNavigate }) {
     setSearchResults([])
     const qStr = searchQuery.trim()
     try {
-      // 由於 Firebase 不支援多欄位模糊搜尋，且會員數預計不會到極大，
-      // 這裡直接抓取全部會員到前端做 filter，這與入場系統的作法一致。
-      const snap = await getDocs(collection(db, 'members'))
-      const allMembers = snap.docs.map(d => ({ ...d.data(), id: d.id }))
-      const matched = allMembers.filter(m => 
-        (m.name || '').includes(qStr) || 
-        (m.nickname || '').includes(qStr) || 
-        (m.phone || '').includes(qStr) || 
-        String(m.memberId).includes(qStr)
-      )
-      
+      // 管理員用自己的身分直接查（姓名／暱稱／手機前綴＋編號），不下載全部會員
+      const col = collection(db, 'members')
+      const byPrefix = (f) => getDocs(query(col, where(f, '>=', qStr), where(f, '<=', qStr + PREFIX_END)))
+      const snaps = await Promise.all([
+        byPrefix('name'), byPrefix('nickname'), byPrefix('phone'),
+        getDocs(query(col, where('memberId', 'in', /^\d+$/.test(qStr) ? [Number(qStr), qStr] : [qStr]))),
+      ])
+      const found = new Map()
+      snaps.forEach(sn => sn.docs.forEach(d => found.set(d.id, { ...d.data(), id: d.id })))
+      const matched = [...found.values()]
+
       if (matched.length > 0) {
         // 如果只有一筆，直接顯示
         if (matched.length === 1) {
@@ -284,6 +248,7 @@ function MemberCard({ member, onLogout, allGames = [], onNavigate }) {
         setSearchError('找不到符合的會員')
       }
     } catch (err) {
+      console.error('owner search failed', err)
       setSearchError('搜尋發生錯誤')
     } finally {
       setIsSearching(false)
@@ -308,13 +273,11 @@ function MemberCard({ member, onLogout, allGames = [], onNavigate }) {
       setActiveSession(session)
       setActiveRentals(rentalSnap.docs.map(d => ({ id: d.id, ...d.data() })))
       if (session) {
-        // 只用 name 範圍查（多欄位混 range 要建複合索引），status 留在前端過濾
-        const prefix = friendPrefix(displayMember.name)
-        getDocs(query(collection(db, 'sessions'), where('name', '>=', prefix), where('name', '<=', prefix + PREFIX_END)))
-          .then(snap => setSessionFriendCount(snap.docs.filter(d => d.data().status === 'in').length))
+        loadFriends(displayMember, !!member.isOwner)
+          .then(f => setSessionFriendCount(f.current))
           .catch(err => console.warn('load session friends failed', err))
       }
-    })
+    }).catch(err => console.warn('load active session failed', err))
   }, [displayMember.id, displayMember.name])
 
   async function fetchHistory() {
@@ -335,15 +298,11 @@ function MemberCard({ member, onLogout, allGames = [], onNavigate }) {
       let friendCount = 0
       const friendsByKey = {}
       try {
-        const prefix = friendPrefix(displayMember.name)
-        const fs = await getDocs(query(collection(db, 'sessions'), where('name', '>=', prefix), where('name', '<=', prefix + PREFIX_END)))
-        friendCount = fs.docs.length
-        // 朋友與本人同一次入場共用 checkInTime，用它把朋友歸到對應的那次入場
-        for (const d of fs.docs) {
-          const k = sessionKey(d.data())
-          friendsByKey[k] = (friendsByKey[k] || 0) + 1
-        }
-      } catch (_) {}
+        // 朋友與本人同一次入場共用 checkInTime，伺服器已歸好（byKey）
+        const f = await loadFriends(displayMember, !!member.isOwner)
+        friendCount = f.total
+        Object.assign(friendsByKey, f.byKey)
+      } catch (e) { console.warn('load friends failed', e) }
       setHistory({ sessions, rentals, friendCount, friendsByKey, pendingDeliveries, transactions })
       setHistoryLoaded(true); setShowHistory(true)
     } catch (err) { setHistoryError('無法載入紀錄') }
@@ -356,8 +315,8 @@ function MemberCard({ member, onLogout, allGames = [], onNavigate }) {
 
   return (
     <div className="px-4 py-6 max-w-md mx-auto">
-      {/* ── GM 搜尋功能 ─────────────────────────────────────────── */}
-      {member.isGM && (
+      {/* ── 管理員搜尋功能 ─────────────────────────────────────────── */}
+      {member.isOwner && (
         <div className="bg-white rounded-3xl shadow-sm border border-stone-100 p-5 mb-4 relative z-10">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-bold text-stone-800 flex items-center gap-2">
@@ -371,7 +330,7 @@ function MemberCard({ member, onLogout, allGames = [], onNavigate }) {
               </button>
             )}
           </div>
-          <form onSubmit={handleGMSearch} className="flex gap-2">
+          <form onSubmit={handleOwnerSearch} className="flex gap-2">
             <input
               type="text"
               value={searchQuery}
@@ -459,7 +418,7 @@ function MemberCard({ member, onLogout, allGames = [], onNavigate }) {
         <p className="text-xs text-stone-400 mb-4">※ 如需更改基本資料請至烏嘎嘎櫃台</p>
 
         {/* ── GM 等級預覽 ──────────────────────────────────── */}
-        {displayMember.isGM && (
+        {displayMember.isOwner && (
           <div className="mb-3">
             <p className="text-xs text-stone-400 mb-1.5">🎮 GM 等級預覽</p>
             <div className="flex gap-1.5 flex-wrap">
@@ -873,7 +832,7 @@ function MemberCard({ member, onLogout, allGames = [], onNavigate }) {
             <span className="text-stone-300 text-lg">›</span>
           </button>
 
-          {displayMember.isGM && (
+          {displayMember.isOwner && (
             <button
               onClick={() => onNavigate('booking-admin')}
               className="w-full flex items-center gap-3 px-5 py-4 rounded-2xl bg-white border border-orange-200 hover:bg-orange-50 transition text-left"
@@ -925,150 +884,35 @@ function StaffOnlyCard({ member, onLogout, onNavigate }) {
   )
 }
 
-const MEMBER_KEY = 'ugg_member'
-
-export default function MemberPage({ onMemberChange, allGames = [], onNavigate }) {
-  const [member, setMember] = useState(() => {
-    try { const s = sessionStorage.getItem(MEMBER_KEY); return s ? JSON.parse(s) : null } catch { return null }
-  })
+export default function MemberPage({ session, allGames = [], onNavigate }) {
+  const { member } = session
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [liffChecking, setLiffChecking] = useState(/Line\//.test(navigator.userAgent))
-  const [liffUserId, setLiffUserId] = useState(null)
-  const [needsBinding, setNeedsBinding] = useState(false)
 
-  function saveMember(data) {
-    setMember(data)
-    if (onMemberChange) onMemberChange(data)
-    if (data) sessionStorage.setItem(MEMBER_KEY, JSON.stringify(data))
-    else sessionStorage.removeItem(MEMBER_KEY)
-  }
-
-  useEffect(() => {
-    if (member) return
-    async function checkLiffLogin() {
-      try {
-        const profile = await getLiffProfile()
-        if (!profile) { setLiffChecking(false); return }
-        setLiffUserId(profile.userId)
-        const q = query(collection(db, 'members'), where('lineUserId', '==', profile.userId))
-        const snap = await getDocs(q)
-        if (!snap.empty) { saveMember({ ...snap.docs[0].data(), id: snap.docs[0].id }); return }
-        // 店員不一定是會員，再查一次店員名單
-        const staff = await findStaffByLineUserId(profile.userId)
-        if (staff) { saveMember(staff); return }
-        setNeedsBinding(true)
-      } catch (err) { console.error('LIFF login error:', err) }
-      finally { setLiffChecking(false) }
-    }
-    checkLiffLogin()
-  }, [])
-
-  async function handleLineBind(phone) {
-    setLoading(true); setError('')
-    const normalized = phone.replace(/[\s\-\(\)]/g, '').trim()
-    try {
-      const snap = await getDocs(collection(db, 'members'))
-      const matched = snap.docs.find(d => (d.data().phone || '').replace(/[\s\-\(\)]/g, '').trim() === normalized)
-      if (matched) {
-        await updateDoc(doc(db, 'members', matched.id), { lineUserId: liffUserId })
-        saveMember({ ...matched.data(), id: matched.id })
-        return
-      }
-      // 不是會員，再查店員名單（店員不必辦會員也能登入）
-      const staff = await findStaffByPhone(normalized)
-      if (staff) {
-        await bindStaffLine(staff.staffId, liffUserId)
-        saveMember(staff)
-        return
-      }
-      setError('找不到此手機號碼的會員，請確認號碼或至現場辦理')
-    } catch (err) { setError(`綁定失敗：${err?.message || '請稍後再試'}`) }
-    finally { setLoading(false) }
+  // 在 LINE 內第一次使用：登入成功後，把這個 LINE 綁到剛登入的會員／店員，再用 LINE 身分重登一次（token 才帶得到 lineUserId）
+  async function bindLine() {
+    const idToken = await getLiffIdToken()
+    if (!idToken) return
+    const r = await memberApi('bind', { body: { idToken }, token: await getIdToken() })
+    if (r.ok) await loginLine(idToken)
+    else console.warn('LINE 綁定失敗:', r.status, r.data)
   }
 
   async function handleLogin(name, phone) {
     setLoading(true); setError('')
-
-    // GM 管理員免密碼登入
-    if (name === 'GM') {
-      try {
-        const q = query(collection(db, 'members'), where('name', '==', 'GM'))
-        const snap = await getDocs(q)
-        if (!snap.empty) {
-          // 補 isGM：Firestore 的 GM 文件不一定有這個欄位，全站管理員判斷都靠它
-          saveMember({ ...snap.docs[0].data(), id: snap.docs[0].id, isGM: true })
-        } else {
-          // Firestore 還沒建 GM 帳號時，用本地預設值
-          saveMember(GM_MEMBER)
-        }
-      } catch {
-        saveMember(GM_MEMBER)
-      } finally {
-        setLoading(false)
-      }
-      return
-    }
-
-    // 針對 Han 的防呆機制：自動將全大寫或全小寫轉換為首字母大寫的 Han
-    if (name.toLowerCase() === "han") {
-      name = "Han";
-    }
-
-    const normalized = phone.replace(/[\s\-\(\)]/g, '').trim()
     try {
-      const q = query(collection(db, 'members'), where('name', '==', name))
-      const snap = await getDocs(q)
-
-      // 自動建立或更新 Han 的帳號 (最高等級, 編號9999)
-      if (name === "Han" && (normalized === "228" || normalized === "0228")) {
-        if (snap.empty) {
-          const docRef = await addDoc(collection(db, 'members'), {
-            name: "Han",
-            phone: "228",
-            birthday: "1994-02-28",
-            memberId: 9999,
-            exp: 450,
-            level: 5,
-            shoppingCredit: 0,
-            joinDate: new Date().toISOString().split('T')[0]
-          });
-          saveMember({ name: "Han", phone: "228", birthday: "1994-02-28", memberId: 9999, exp: 450, level: 5, shoppingCredit: 0, id: docRef.id });
-          setLoading(false);
-          return;
-        } else {
-          // 已經存在，確認密碼和生日是否需要更新
-          const matchedDoc = snap.docs[0];
-          const dataToUpdate = {};
-          if (matchedDoc.data().phone !== "228") dataToUpdate.phone = "228";
-          if (matchedDoc.data().birthday !== "1994-02-28") dataToUpdate.birthday = "1994-02-28";
-          
-          if (Object.keys(dataToUpdate).length > 0) {
-            await updateDoc(doc(db, 'members', matchedDoc.id), dataToUpdate);
-          }
-          saveMember({ ...matchedDoc.data(), ...dataToUpdate, id: matchedDoc.id });
-          setLoading(false);
-          return;
-        }
-      }
-
-      const matched = snap.docs.find(d => (d.data().phone || '').replace(/[\s\-\(\)]/g, '').trim() === normalized)
-      if (matched) { saveMember({ ...matched.data(), id: matched.id }); return }
-
-      // 會員查不到，再查店員名單（店員不必辦會員也能登入）
-      const staff = await findStaffByPhone(normalized)
-      if (staff) { saveMember(staff); return }
-
-      if (snap.empty) setError('找不到此姓名的會員，請確認姓名是否正確')
-      else setError('手機號碼不符，請確認輸入的號碼')
-    } catch (err) { setError(`查詢失敗：${err?.message || '請稍後再試'}`) }
+      let r = await loginMember(name, phone)
+      // 會員查不到，再試店員名單（店員不必辦會員也能登入）
+      if (r.status === 401) r = await loginStaff(phone)
+      if (!r.ok) { setError(loginErrorText(r)); return }
+      if (session.lineUnbound) await bindLine()
+    } catch (err) { setError(`登入失敗：${err?.message || '請稍後再試'}`) }
     finally { setLoading(false) }
   }
 
   // 只有店員身分、沒有會員資料的人，直接帶去店員專區（不套會員卡）
-  if (member?.isStaffOnly) return <StaffOnlyCard member={member} onLogout={() => saveMember(null)} onNavigate={onNavigate} />
-  if (member) return <MemberCard member={member} onLogout={() => saveMember(null)} allGames={allGames} onNavigate={onNavigate} />
-  if (liffChecking) return <div className="flex items-center justify-center min-h-[60vh]"><p className="text-stone-400 text-sm">載入中…</p></div>
-  if (needsBinding) return <LineBindingForm onBind={handleLineBind} loading={loading} error={error} />
-  return <LoginForm onLogin={handleLogin} loading={loading} error={error} />
+  if (!session.ready) return <div className="flex items-center justify-center min-h-[60vh]"><p className="text-stone-400 text-sm">載入中…</p></div>
+  if (member?.isStaffOnly) return <StaffOnlyCard member={member} onLogout={logout} onNavigate={onNavigate} />
+  if (member) return <MemberCard member={member} onLogout={logout} allGames={allGames} onNavigate={onNavigate} />
+  return <LoginForm onLogin={handleLogin} loading={loading} error={error} binding={session.lineUnbound} />
 }

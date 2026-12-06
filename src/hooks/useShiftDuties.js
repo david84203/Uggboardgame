@@ -17,6 +17,7 @@ export default function useShiftDuties(staff) {
   const [date] = useState(() => getBusinessDate())
   const [duties, setDuties] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     const unsub = onSnapshot(
@@ -27,6 +28,7 @@ export default function useShiftDuties(staff) {
       },
       (err) => {
         console.warn('讀取值班工作失敗:', err)
+        setError(`讀取值班工作失敗：${err?.code || err?.message || ''}`)
         setLoading(false)
       }
     )
@@ -90,5 +92,5 @@ export default function useShiftDuties(staff) {
     )
   }, [date])
 
-  return { duties, loading, openShift, toggleTask, skipTask }
+  return { duties, loading, error, openShift, toggleTask, skipTask }
 }

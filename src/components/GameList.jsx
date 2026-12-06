@@ -25,8 +25,8 @@ function SkeletonCard() {
   );
 }
 
-export default function GameList({ games, loading, error, totalCount, memberId, memberGames, onToggle, onRate, allGames, isRented }) {
-  const { getRentalCount } = useRentalCounts()
+export default function GameList({ games, loading, error, totalCount, memberId, memberGames, onToggle, onRate, allGames, isRented, rentalsError }) {
+  const { getRentalCount, error: countError } = useRentalCounts()
   const [showTips, setShowTips] = useState(false)
   const [showRecommended, setShowRecommended] = useState(true)
 
@@ -131,6 +131,11 @@ export default function GameList({ games, loading, error, totalCount, memberId, 
 
   return (
     <div className="px-3 sm:px-4 py-4">
+      {(rentalsError || countError) && (
+        <p className="mb-3 text-xs text-rose-500 bg-rose-50 border border-rose-100 rounded-xl px-3 py-2">
+          {rentalsError || countError}，「借出中」與租借次數可能不準
+        </p>
+      )}
       {/* 推薦區塊 */}
       {recommended.length > 0 && (
         <div className="mb-5">

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, Save, RotateCcw, X, AlertTriangle, ExternalLink } from 'lucide-react'
+import { authHeaders } from '../utils/auth'
 
 // 價目表讀寫都走 ugg-suite（Google 服務帳號金鑰只在那個專案，對外 APP 不放金鑰）。
 // 客人看的價目頁走 gviz CSV 直讀，不經過這裡；這支是「要驗身分」的編輯端。
 const API = 'https://ugg-suite.vercel.app/api/food-menu'
-// 沒有登記手機的帳號（例如管理員登入）改不了，給一條直接編試算表的路
+// 不是店員身分的帳號（例如管理員）改不了，給一條直接編試算表的路
 const SHEET_URL =
   'https://docs.google.com/spreadsheets/d/1ihFg-9I9QBG9bXK3XtipsD9ymtPvlBcQJk4KA5YeMnw/edit#gid=2121065632'
 
@@ -80,7 +81,7 @@ function Row({ item, draft, onChange }) {
   )
 }
 
-export default function FoodMenuEditor({ phone, canEdit = true }) {
+export default function FoodMenuEditor({ canEdit = true }) {
   const [items, setItems] = useState(null)
   const [error, setError] = useState('')
   const [drafts, setDrafts] = useState({})     // row -> 已改動的欄位
@@ -92,7 +93,7 @@ export default function FoodMenuEditor({ phone, canEdit = true }) {
   async function load() {
     setError('')
     try {
-      const res = await fetch(`${API}?_=${Date.now()}`)
+      const res = await fetch(`${API}?_=${Date.now()}`, { headers: await authHeaders() })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
       setItems(json.items)
@@ -145,8 +146,8 @@ export default function FoodMenuEditor({ phone, canEdit = true }) {
     try {
       const res = await fetch(API, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, ops }),
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+        body: JSON.stringify({ ops }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
@@ -187,8 +188,8 @@ export default function FoodMenuEditor({ phone, canEdit = true }) {
       {!canEdit && (
         <div className="bg-stone-100 border border-stone-200 rounded-2xl p-3 space-y-2">
           <p className="text-sm text-stone-600 leading-relaxed">
-            這個帳號沒有登記手機號碼（管理員登入就是這種），系統認不出是誰改的，所以只能查看。
-            要在這裡改，得用有登記手機的店員身分登入。
+            這個帳號不是店員身分（管理員登入就是這種），系統認不出是誰改的，所以只能查看。
+            要在這裡改，得用店員身分登入。
           </p>
           <a
             href={SHEET_URL}

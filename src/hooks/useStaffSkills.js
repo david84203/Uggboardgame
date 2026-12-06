@@ -23,6 +23,7 @@ const mapKey = (staffId, gameName) => `${staffId}::${gameName}`
 export default function useStaffSkills() {
   const [skills, setSkills] = useState({})   // key: "staffId::遊戲名" → { selfLearned, verified, ... }
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     const unsub = onSnapshot(
@@ -39,6 +40,7 @@ export default function useStaffSkills() {
       },
       (err) => {
         console.warn('讀取店員熟練度失敗:', err)
+        setError(`讀取店員熟練度失敗：${err?.code || err?.message || ''}`)
         setLoading(false)
       }
     )
@@ -101,5 +103,5 @@ export default function useStaffSkills() {
     )
   }, [skills])
 
-  return { skills, loading, getSkill, getStatus, toggleSelf, toggleVerified }
+  return { skills, loading, error, getSkill, getStatus, toggleSelf, toggleVerified }
 }

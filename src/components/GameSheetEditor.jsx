@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Search, Save, AlertTriangle, ExternalLink } from 'lucide-react'
+import { authHeaders } from '../utils/auth'
 
 // 開盒遊戲列表的讀寫都走 ugg-suite（Google 服務帳號金鑰只在那個專案，對外 APP 不放金鑰）。
 // 客人看的遊戲清單走發布版 CSV 直讀，不經過這裡；這支是「要驗身分」的編輯端。
@@ -117,7 +118,7 @@ function GameRow({ game, draft, canEdit, onChange }) {
   )
 }
 
-export default function GameSheetEditor({ phone, canEdit = true }) {
+export default function GameSheetEditor({ canEdit = true }) {
   const [q, setQ] = useState('')
   const [games, setGames] = useState(null)
   const [truncated, setTruncated] = useState(false)
@@ -133,7 +134,7 @@ export default function GameSheetEditor({ phone, canEdit = true }) {
     setLoading(true)
     setNotice('')
     try {
-      const res = await fetch(`${API}?q=${encodeURIComponent(keyword)}&_=${Date.now()}`)
+      const res = await fetch(`${API}?q=${encodeURIComponent(keyword)}&_=${Date.now()}`, { headers: await authHeaders() })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
       setGames(json.games)
@@ -176,8 +177,8 @@ export default function GameSheetEditor({ phone, canEdit = true }) {
     try {
       const res = await fetch(API, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, ops }),
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+        body: JSON.stringify({ ops }),
       })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`)
@@ -206,8 +207,8 @@ export default function GameSheetEditor({ phone, canEdit = true }) {
       {!canEdit && (
         <div className="bg-stone-100 border border-stone-200 rounded-2xl p-3 space-y-2">
           <p className="text-sm text-stone-600 leading-relaxed">
-            這個帳號沒有登記手機號碼（管理員登入就是這種），系統認不出是誰改的，所以只能查看。
-            要在這裡改，得用有登記手機的店員身分登入。
+            這個帳號不是店員身分（管理員登入就是這種），系統認不出是誰改的，所以只能查看。
+            要在這裡改，得用店員身分登入。
           </p>
           <a
             href={SHEET_URL} target="_blank" rel="noopener noreferrer"

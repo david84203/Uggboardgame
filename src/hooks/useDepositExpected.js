@@ -53,10 +53,10 @@ export function useDepositExpected() {
     return unsub
   }, [today])
 
-  if (error) return { expected: null, loading: false }
+  if (error) return { expected: null, loading: false, error: true }
 
   const loading = active === null || returned === null
-  if (loading) return { expected: null, loading: true }
+  if (loading) return { expected: null, loading: true, error: false }
 
   const depositBoxExpected = active
     .filter((r) => r.depositPayMethod == null || isCash(r.depositPayMethod))
@@ -68,5 +68,5 @@ export function useDepositExpected() {
     return sum + intoBox - outOfBox
   }, 0)
 
-  return { expected: depositBoxExpected + depositAdjust, loading: false }
+  return { expected: depositBoxExpected + depositAdjust, loading: false, error: false }
 }

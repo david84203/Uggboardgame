@@ -1,26 +1,31 @@
 import { useState, useEffect } from 'react'
-import { collection, query, where, onSnapshot } from 'firebase/firestore'
-import { db } from '../firebase/config'
+import { memberApi } from '../utils/auth'
 
+// 借出中清單改由伺服器（api/member.js borrowed）提供：只有遊戲名與狀態，不含任何會員資料
 export default function useActiveRentals() {
   const [rentedById, setRentedById] = useState(new Map())
   const [rentedByName, setRentedByName] = useState(new Map())
+  const [error, setError] = useState('')
 
   useEffect(() => {
-    const q = query(collection(db, 'rentals'), where('status', '==', 'rented'))
-    return onSnapshot(q, snap => {
+    let alive = true
+    memberApi('borrowed', { method: 'GET' }).then(r => {
+      if (!alive) return
+      if (!r.ok) {
+        console.error('borrowed:', r.status, r.data)
+        setError(`借出狀態讀取失敗（${r.status || '連線'}）`)
+        return
+      }
       const byId = new Map()
       const byName = new Map()
-      snap.docs.forEach(d => {
-        const data = d.data()
-        ;(data.games || []).forEach(g => {
-          if (g.gameId) byId.set(g.gameId, data.returnDate || '')
-          if (g.gameName) byName.set(g.gameName.trim(), data.returnDate || '')
-        })
+      ;(r.data.games || []).forEach(g => {
+        if (g.gameId) byId.set(g.gameId, g.returnDate || '')
+        if (g.gameName) byName.set(g.gameName.trim(), g.returnDate || '')
       })
       setRentedById(byId)
       setRentedByName(byName)
     })
+    return () => { alive = false }
   }, [])
 
   function isRented(game) {
@@ -33,5 +38,5 @@ export default function useActiveRentals() {
     return { rented: false, returnDate: '' }
   }
 
-  return { isRented, getRentalInfo }
+  return { isRented, getRentalInfo, error }
 }

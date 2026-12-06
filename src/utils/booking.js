@@ -1,4 +1,4 @@
-import { collection, addDoc, getDocs, doc, updateDoc, query, where } from 'firebase/firestore'
+import { collection, addDoc, getDoc, getDocs, doc, updateDoc, query, where } from 'firebase/firestore'
 import { db } from '../firebase/config'
 
 // ── 營業與預約規則 ───────────────────────────────────────────────────────────
@@ -181,7 +181,10 @@ export async function createBooking(form, { remember = true } = {}) {
 
 const sortByWhen = (a, b) => (a.date + a.time).localeCompare(b.date + b.time)
 
-/** 查「我的預約」：會員用手機或 LINE 比對，非會員靠本機記錄 */
+/**
+ * 查「我的預約」：已登入的會員用手機或 LINE 比對（規則只放行自己的），
+ * 其餘人（含非會員）只靠手機記得的預約 id，逐筆讀取，不下載全部預約。
+ */
 export async function fetchMyBookings({ phone, lineUserId } = {}) {
   const found = new Map()
   const add = d => found.set(d.id, { ...d.data(), id: d.id })
@@ -191,17 +194,18 @@ export async function fetchMyBookings({ phone, lineUserId } = {}) {
   if (lineUserId) queries.push(query(collection(db, COL), where('lineUserId', '==', lineUserId)))
   for (const q of queries) (await getDocs(q)).forEach(add)
 
-  const ids = localIds().filter(id => !found.has(id))
-  if (ids.length) {
-    // 本機 id 可能已被刪除，逐筆撈但忽略失敗
-    const snap = await getDocs(collection(db, COL))
-    snap.forEach(d => { if (ids.includes(d.id)) add(d) })
-  }
+  // 本機 id 可能已被刪除，逐筆讀、讀不到的略過
+  await Promise.all(localIds().filter(id => !found.has(id)).map(async id => {
+    try {
+      const snap = await getDoc(doc(db, COL, id))
+      if (snap.exists()) add(snap)
+    } catch (e) { console.warn('read local booking failed:', id, e?.code || e) }
+  }))
 
   return [...found.values()].sort(sortByWhen)
 }
 
-/** GM 後台：待確認優先，其次是未來已確認的預約 */
+/** 管理後台（只有管理員身分讀得到全部）：待確認優先，其次是未來已確認的預約 */
 export async function fetchBookingsForAdmin() {
   const snap = await getDocs(collection(db, COL))
   const all = snap.docs.map(d => ({ ...d.data(), id: d.id }))

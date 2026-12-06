@@ -37,6 +37,7 @@ import useActiveRentals from './hooks/useActiveRentals';
 import EventBoardPage from './components/pages/EventBoardPage';
 import StaffPage from './components/pages/StaffPage';
 import useStaffProfile from './hooks/useStaffProfile';
+import useSession from './hooks/useSession';
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -66,22 +67,21 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return params.get('tab') || 'home';
   });
-  const [loggedInMember, setLoggedInMember] = useState(() => {
-    try {
-      const saved = sessionStorage.getItem('ugg_member')
-      return saved ? JSON.parse(saved) : null
-    } catch { return null }
-  });
+  // 登入狀態：身分看 Firebase token 的 role，前端不另存任何身分資料
+  const session = useSession();
+  const loggedInMember = session.member;
 
   // 本機開發模式：自動視為已登入，方便測試會員功能
   const isDev = window.location.hostname === 'localhost';
   const effectivelyLoggedIn = isDev || !!loggedInMember;
 
-  const { memberGames, getStatus, getRecord, toggleStatus, updateRating } = useMemberGames(loggedInMember?.id);
-  const { isRented } = useActiveRentals();
+  // 店員身分沒有會員資料，不查玩過／想玩清單
+  const memberKey = loggedInMember && !loggedInMember.isStaffOnly ? loggedInMember.id : null;
+  const { memberGames, getStatus, getRecord, toggleStatus, updateRating } = useMemberGames(memberKey);
+  const { isRented, error: rentalsError } = useActiveRentals();
 
   // 店員／管理員身分：決定首頁要不要出現「店員專區」入口
-  const { isStaff, isOwner } = useStaffProfile(loggedInMember);
+  const { isStaff, isOwner } = useStaffProfile(session);
   const showStaffTab = isStaff || isOwner;
 
   const [filters, setFilters] = useState({
@@ -173,26 +173,27 @@ export default function App() {
               error={error}
               totalCount={games.length}
               allGames={games}
-              memberId={effectivelyLoggedIn ? loggedInMember?.id : null}
+              memberId={effectivelyLoggedIn ? memberKey : null}
               memberGames={memberGames}
               getStatus={getStatus}
               getRecord={getRecord}
               onToggle={toggleStatus}
               onRate={updateRating}
               isRented={isRented}
+              rentalsError={rentalsError}
             />
           </>
         );
       case 'environment':
         return <EnvironmentPage />;
       case 'member':
-        return <MemberPage onMemberChange={setLoggedInMember} allGames={games} onNavigate={setActiveTab} />;
+        return <MemberPage session={session} allGames={games} onNavigate={setActiveTab} />;
       case 'staff':
-        return <StaffPage member={loggedInMember} games={games} gamesLoading={loading} onNavigate={setActiveTab} />;
+        return <StaffPage session={session} games={games} gamesLoading={loading} onNavigate={setActiveTab} />;
       case 'booking':
-        return <BookingPage />;
+        return <BookingPage session={session} />;
       case 'booking-admin':
-        return <BookingAdminPage onNavigate={setActiveTab} />;
+        return <BookingAdminPage session={session} onNavigate={setActiveTab} />;
       case 'helper-menu':
         return <HelperMenuPage onSelect={setActiveTab} />;
       case 'helper-agricola':

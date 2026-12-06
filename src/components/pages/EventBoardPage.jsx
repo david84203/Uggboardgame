@@ -231,18 +231,9 @@ function normalizeTagsByGame(tagsByGame) {
   }, {})
 }
 
+// 店員／管理員身分來自登入 token 的 role（見 useSession），不再看姓名、編號或資料欄位
 function isStaffAccount(member) {
-  if (!member) return false
-  if (member.isGM) return true
-
-  const values = [
-    member.id,
-    member.name,
-    member.nickname,
-    member.memberId,
-  ].map(value => String(value || '').trim().toLowerCase())
-
-  return values.some(value => value === 'gm' || value === 'ugg' || value === 'gm-admin' || value === '0000')
+  return !!(member?.isOwner || member?.isStaffOnly)
 }
 
 function TagPill({ tag, active = true }) {

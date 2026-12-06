@@ -30,6 +30,17 @@ export async function getLiffProfile() {
   }
 }
 
+// LINE 內的 idToken（給伺服器換 Firebase 身分用；LIFF 要開 openid scope）
+export async function getLiffIdToken() {
+  if (initPromise) await initPromise;
+  if (!liffInstance?.isInClient()) return null;
+  try {
+    return liffInstance.getIDToken() || null;
+  } catch {
+    return null;
+  }
+}
+
 // 從 LINE 內開外部瀏覽器，非 LINE 環境則開新分頁
 export function openExternal(url) {
   if (liffInstance?.isInClient()) {

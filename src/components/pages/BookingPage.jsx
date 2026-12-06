@@ -1,6 +1,4 @@
 import { useState, useEffect, useMemo } from 'react'
-import { collection, query, where, getDocs } from 'firebase/firestore'
-import { db } from '../../firebase/config'
 import { getLiffProfile } from '../../utils/liff'
 import { Calendar, Clock, Users, Home, Minus, Plus, CheckCircle2 } from 'lucide-react'
 import {
@@ -9,8 +7,6 @@ import {
   FLOOR_OPTIONS, STATUS_LABEL, floorOptionsFor,
 } from '../../utils/booking'
 import { syncBooking } from '../../utils/bookingSync'
-
-const MEMBER_KEY = 'ugg_member'
 
 const card = 'bg-white border border-stone-200 rounded-2xl'
 const field = 'w-full px-4 py-3 rounded-2xl border border-stone-200 bg-white text-base text-stone-800 focus:outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100 transition'
@@ -54,10 +50,8 @@ function BookingItem({ b, onCancel, cancelling }) {
 }
 
 // ── 主頁面 ───────────────────────────────────────────────────────────────────
-export default function BookingPage() {
-  const [member, setMember] = useState(() => {
-    try { const s = sessionStorage.getItem(MEMBER_KEY); return s ? JSON.parse(s) : null } catch { return null }
-  })
+export default function BookingPage({ session }) {
+  const member = session.member
   const [lineUserId, setLineUserId] = useState(null)
   const [identifying, setIdentifying] = useState(/Line\//.test(navigator.userAgent))
 
@@ -66,6 +60,7 @@ export default function BookingPage() {
     people: 2, floor: '不指定', firstVisit: false, note: '',
   })
   const [error, setError] = useState('')
+  const [listError, setListError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [done, setDone] = useState(null)
   const [myBookings, setMyBookings] = useState([])
@@ -74,18 +69,13 @@ export default function BookingPage() {
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
   const slots = useMemo(() => generateSlots(form.date), [form.date])
 
-  // 在 LINE 裡開啟時自動認人；已登入會員直接沿用
+  // 在 LINE 裡開啟時取 LINE userId（預約紀錄要記）；會員身分由全站登入狀態（session）提供
   useEffect(() => {
     let alive = true
     async function identify() {
       try {
         const profile = await getLiffProfile()
-        if (!alive) return
-        if (!profile) return
-        setLineUserId(profile.userId)
-        if (member) return
-        const snap = await getDocs(query(collection(db, 'members'), where('lineUserId', '==', profile.userId)))
-        if (!snap.empty && alive) setMember({ ...snap.docs[0].data(), id: snap.docs[0].id })
+        if (alive && profile) setLineUserId(profile.userId)
       } catch (e) {
         console.warn('booking identify failed:', e)
       } finally {
@@ -98,19 +88,22 @@ export default function BookingPage() {
 
   // 認出會員後自動帶入姓名電話
   useEffect(() => {
-    if (!member || member.isGM) return
+    if (!member || member.isOwner) return
     setForm(f => ({ ...f, name: f.name || member.name || '', phone: f.phone || member.phone || '' }))
   }, [member])
 
-  // 載入我的預約
+  // 載入我的預約：會員用 token 裡的手機／LINE 查自己的，其餘人只讀手機記得的預約 id
+  const isMember = session.role === 'member'
+  const claimPhone = isMember ? session.claims.phone : ''
+  const claimLine = isMember ? session.claims.lineUserId : ''
   useEffect(() => {
-    if (identifying) return
+    if (identifying || !session.ready) return
     let alive = true
-    fetchMyBookings({ phone: member?.phone, lineUserId })
-      .then(list => { if (alive) setMyBookings(list) })
-      .catch(e => console.warn('load my bookings failed:', e))
+    fetchMyBookings({ phone: claimPhone, lineUserId: claimLine })
+      .then(list => { if (alive) { setMyBookings(list); setListError('') } })
+      .catch(e => { console.warn('load my bookings failed:', e); if (alive) setListError(`我的預約讀取失敗：${e?.code || e?.message || ''}`) })
     return () => { alive = false }
-  }, [identifying, member?.phone, lineUserId, done])
+  }, [identifying, session.ready, claimPhone, claimLine, done])
 
   // 換日期時，若原本選的時段已不可用就清掉
   useEffect(() => {
@@ -125,12 +118,12 @@ export default function BookingPage() {
     try {
       const id = await createBooking({
         ...form,
-        memberId: member?.isGM ? null : member?.id || null,
-        memberNo: member?.isGM ? null : member?.memberId || null,
+        memberId: member?.isOwner ? null : member?.id || null,
+        memberNo: member?.isOwner ? null : member?.memberId || null,
         lineUserId,
       })
       // 通知店長有新預約；失敗不影響客人這邊已經送出的結果
-      syncBooking('notify', { ...form, id, kind: 'new' }).catch(() => {})
+      syncBooking('notify', { id }).catch(() => {})
       setDone({ ...form, id })
     } catch (err) {
       setError(`送出失敗：${err?.message || '請稍後再試'}`)
@@ -145,7 +138,7 @@ export default function BookingPage() {
     try {
       await updateBookingStatus(b.id, 'cancelled', { cancelledAt: new Date().toISOString() })
       if (b.calendarEventId) await syncBooking('cancel', b)
-      syncBooking('notify', { ...b, kind: 'cancelled' }).catch(() => {})
+      syncBooking('notify', b).catch(() => {})
       setMyBookings(list => list.map(x => x.id === b.id ? { ...x, status: 'cancelled' } : x))
     } catch (err) {
       alert(`取消失敗：${err?.message || '請稍後再試'}`)
@@ -186,6 +179,7 @@ export default function BookingPage() {
           再預約一筆
         </button>
 
+        {listError && <p className="text-xs text-rose-500 text-center">{listError}</p>}
         {myBookings.length > 0 && (
           <div className="space-y-3">
             <div className="text-sm font-bold text-stone-500">我的預約</div>
@@ -207,7 +201,7 @@ export default function BookingPage() {
         <p className="text-sm text-stone-500 mt-1">營業時間 13:00–24:00（週二店休），選好時段送出即可</p>
       </div>
 
-      {member && !member.isGM && (
+      {member && !member.isOwner && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 text-sm text-emerald-700">
           👤 已認出你是會員 <strong>{member.name}</strong>，姓名電話幫你填好了
         </div>
@@ -305,6 +299,7 @@ export default function BookingPage() {
         </p>
       </form>
 
+      {listError && <p className="text-xs text-rose-500 text-center">{listError}</p>}
       {myBookings.length > 0 && (
         <div className="space-y-3 pt-2">
           <div className="text-sm font-bold text-stone-500">我的預約</div>

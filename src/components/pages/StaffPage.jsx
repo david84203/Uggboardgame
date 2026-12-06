@@ -3,7 +3,8 @@ import { CalendarDays, Sparkles, GraduationCap, Receipt, ClipboardCheck, Boxes, 
 import GameCard from '../GameCard'
 import FoodMenuEditor from '../FoodMenuEditor'
 import GameSheetEditor from '../GameSheetEditor'
-import useStaffProfile, { normPhone } from '../../hooks/useStaffProfile'
+import useStaffProfile from '../../hooks/useStaffProfile'
+import { loginStaff, loginErrorText } from '../../utils/auth'
 import useStaffSkills from '../../hooks/useStaffSkills'
 import useSchedule, { useUpcomingShifts } from '../../hooks/useSchedule'
 import useShiftDuties from '../../hooks/useShiftDuties'
@@ -63,7 +64,7 @@ function ScheduleTab({ viewStaff }) {
     return out
   }, [year, month])
 
-  const { shifts, loading } = useSchedule(cells[0].ds, cells[cells.length - 1].ds)
+  const { shifts, loading, error: scheduleError } = useSchedule(cells[0].ds, cells[cells.length - 1].ds)
 
   const byDate = useMemo(() => {
     const m = {}
@@ -88,6 +89,7 @@ function ScheduleTab({ viewStaff }) {
 
   return (
     <div className="space-y-4">
+      {scheduleError && <div className="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-600">{scheduleError}</div>}
       {myNext.length > 0 && (
         <div className={`${card} p-4`}>
           <div className="text-sm font-bold text-stone-800 mb-2">我接下來的班</div>
@@ -287,7 +289,7 @@ function PicksTab({ games, gamesLoading, onOpenGame }) {
 const STAGE = { 1: { title: '新人必學', desc: '這些一定要會，客人最常點' }, 2: { title: '進階', desc: '學會這些就能接大部分的桌' } }
 
 function LearnTab({ games, gamesLoading, viewStaff, canVerify, isSelf, onOpenGame }) {
-  const { getStatus, toggleSelf, toggleVerified, loading: skillsLoading } = useStaffSkills()
+  const { getStatus, toggleSelf, toggleVerified, loading: skillsLoading, error: skillsError } = useStaffSkills()
   const [busy, setBusy] = useState('')
 
   const groups = useMemo(() => {
@@ -314,6 +316,7 @@ function LearnTab({ games, gamesLoading, viewStaff, canVerify, isSelf, onOpenGam
   }
 
   if (gamesLoading || skillsLoading) return <p className="text-center text-sm text-stone-400 py-10">載入中…</p>
+  if (skillsError) return <div className="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-600">{skillsError}</div>
   if (!viewStaff) return <p className="text-center text-sm text-stone-400 py-10">請先選擇店員</p>
 
   if (total === 0) {
@@ -423,8 +426,8 @@ function MoneyRow({ label, value, ok, diff, unknown }) {
 }
 
 function DutiesTab({ staff }) {
-  const { duties, loading, openShift, toggleTask, skipTask } = useShiftDuties(staff)
-  const { expected: depositExpected } = useDepositExpected()
+  const { duties, loading, error: dutiesError, openShift, toggleTask, skipTask } = useShiftDuties(staff)
+  const { expected: depositExpected, error: depositError } = useDepositExpected()
   const [drawerInput, setDrawerInput] = useState('')
   const [depositInput, setDepositInput] = useState('')
   const [opening, setOpening] = useState(false)
@@ -440,6 +443,7 @@ function DutiesTab({ staff }) {
   }
 
   if (loading) return <p className="text-center text-sm text-stone-400 py-10">載入中…</p>
+  if (dutiesError) return <div className="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-600">{dutiesError}</div>
 
   async function handleOpen() {
     const drawer = Number(drawerInput)
@@ -478,7 +482,9 @@ function DutiesTab({ staff }) {
             <input type="number" inputMode="numeric" value={depositInput} onChange={(e) => setDepositInput(e.target.value)}
               placeholder="實點金額"
               className="mt-1 w-full px-3 py-3 rounded-xl border border-stone-200 text-sm focus:outline-none focus:border-orange-400" />
-            {depositExpected == null && <p className="text-[11px] text-stone-400 mt-1">應有金額待入場系統提供</p>}
+            {depositError
+              ? <p className="text-[11px] text-rose-500 mt-1">押金應有金額讀取失敗（權限或網路問題），請告知店長</p>
+              : depositExpected == null && <p className="text-[11px] text-stone-400 mt-1">應有金額待入場系統提供</p>}
           </div>
         </div>
         <button disabled={opening} onClick={handleOpen}
@@ -584,8 +590,36 @@ const TABS = [
   { id: 'games', label: '遊戲資料', icon: Boxes },
 ]
 
-export default function StaffPage({ member, games = [], gamesLoading = false, onNavigate }) {
-  const { staffList, staff, isStaff, isOwner, loading } = useStaffProfile(member)
+// 店員專區登入：手機號碼送伺服器比對排班名單（錯 5 次鎖 15 分鐘）
+function StaffLoginForm() {
+  const [phone, setPhone] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  async function submit(e) {
+    e.preventDefault()
+    if (!phone.trim() || busy) return
+    setBusy(true); setErr('')
+    try {
+      const r = await loginStaff(phone.trim())
+      if (!r.ok) setErr(r.status === 401 ? '找不到這個手機號碼，請跟店長確認登記的號碼' : loginErrorText(r))
+    } catch (e2) { setErr(`登入失敗：${e2?.message || '請稍後再試'}`) } finally { setBusy(false) }
+  }
+  return (
+    <form onSubmit={submit} className="mt-5 w-full max-w-xs space-y-3">
+      <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="店員登記的手機號碼"
+        className="w-full px-4 py-3 rounded-2xl border border-stone-200 bg-white text-base text-stone-800 focus:outline-none focus:border-orange-400" />
+      {err && <p className="text-sm text-red-500 bg-red-50 rounded-xl py-2 px-4">{err}</p>}
+      <button type="submit" disabled={!phone.trim() || busy}
+        className="w-full py-3 rounded-2xl bg-orange-500 text-white font-bold text-sm disabled:opacity-40">
+        {busy ? '登入中…' : '店員登入'}
+      </button>
+    </form>
+  )
+}
+
+export default function StaffPage({ session, games = [], gamesLoading = false, onNavigate }) {
+  const member = session.member
+  const { staffList, staff, isStaff, isOwner, loading, error: staffError } = useStaffProfile(session)
   // 營運系統的「零食價目」按鈕會帶 ?tab=staff&sub=menu 直接開到編輯頁
   const [tab, setTab] = useState(() => {
     const sub = new URLSearchParams(window.location.search).get('sub')
@@ -603,7 +637,7 @@ export default function StaffPage({ member, games = [], gamesLoading = false, on
     ? activeStaff.find((s) => s.id === ownerViewId) || activeStaff[0] || null
     : staff
 
-  if (loading) return <div className="flex items-center justify-center min-h-[50vh]"><p className="text-stone-400 text-sm">載入中…</p></div>
+  if (!session.ready || loading) return <div className="flex items-center justify-center min-h-[50vh]"><p className="text-stone-400 text-sm">載入中…</p></div>
 
   if (!member) {
     return (
@@ -623,13 +657,15 @@ export default function StaffPage({ member, games = [], gamesLoading = false, on
       <div className="flex flex-col items-center justify-center min-h-[50vh] px-6 text-center">
         <div className="text-4xl mb-3">🙅</div>
         <p className="text-base font-bold text-stone-800">此區僅限店員使用</p>
-        <p className="text-sm text-stone-500 mt-1">如果你是店員，請跟店長確認登記的手機號碼</p>
+        <p className="text-sm text-stone-500 mt-1">如果你是店員，請輸入登記的手機號碼登入</p>
+        <StaffLoginForm />
       </div>
     )
   }
 
   return (
     <div className="px-3 pb-10 space-y-4">
+      {staffError && <div className="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-600">{staffError}</div>}
       {/* 身分列 */}
       <div className={`${card} p-4 flex items-center gap-3`}>
         <span className="w-9 h-9 rounded-full flex items-center justify-center text-white font-bold text-sm shrink-0"
@@ -688,16 +724,15 @@ export default function StaffPage({ member, games = [], gamesLoading = false, on
         />
       )}
       {tab === 'menu' && (
-        // 寫入端要靠手機號認人（後端會再比對一次排班表），
-        // GM 登入用的是 GM_NO_PHONE 沒有真手機，所以只能看不能改
-        <FoodMenuEditor phone={member?.phone} canEdit={!!normPhone(member?.phone) && isStaff} />
+        // 寫入端由 ugg-suite 看登入 token 認人，管理員身分維持只能看
+        <FoodMenuEditor canEdit={isStaff} />
       )}
       {/* 值班工作只服務登入本人（打卡、打勾都記在自己名下），
           所以傳 staff 而不是 viewStaff——老闆切視角是用來「看」別人，不是替別人打勾 */}
       {tab === 'duties' && <DutiesTab staff={staff} />}
       {tab === 'games' && (
-        // 同零食價目：寫入端靠手機號認人（後端會再比對一次排班表），GM 登入只能看
-        <GameSheetEditor phone={member?.phone} canEdit={!!normPhone(member?.phone) && isStaff} />
+        // 同零食價目：寫入端由 ugg-suite 看登入 token 認人
+        <GameSheetEditor canEdit={isStaff} />
       )}
 
       {/* 遊戲詳細：直接用遊戲清單那張卡，圖片／簡介／教學影片／租金都在裡面 */}
