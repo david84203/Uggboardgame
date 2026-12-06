@@ -225,16 +225,15 @@ function MemberCard({ member, onLogout, allGames = [], onNavigate }) {
     setSearchResults([])
     const qStr = searchQuery.trim()
     try {
-      // 管理員用自己的身分直接查（姓名／暱稱／手機前綴＋編號），不下載全部會員
-      const col = collection(db, 'members')
-      const byPrefix = (f) => getDocs(query(col, where(f, '>=', qStr), where(f, '<=', qStr + PREFIX_END)))
-      const snaps = await Promise.all([
-        byPrefix('name'), byPrefix('nickname'), byPrefix('phone'),
-        getDocs(query(col, where('memberId', 'in', /^\d+$/.test(qStr) ? [Number(qStr), qStr] : [qStr]))),
-      ])
-      const found = new Map()
-      snaps.forEach(sn => sn.docs.forEach(d => found.set(d.id, { ...d.data(), id: d.id })))
-      const matched = [...found.values()]
+      // 只有管理員身分讀得到全部會員（規則擋其他人），所以照舊抓全部到前端做「包含」比對
+      const snap = await getDocs(collection(db, 'members'))
+      const allMembers = snap.docs.map(d => ({ ...d.data(), id: d.id }))
+      const matched = allMembers.filter(m =>
+        (m.name || '').includes(qStr) ||
+        (m.nickname || '').includes(qStr) ||
+        (m.phone || '').includes(qStr) ||
+        String(m.memberId).includes(qStr)
+      )
 
       if (matched.length > 0) {
         // 如果只有一筆，直接顯示
