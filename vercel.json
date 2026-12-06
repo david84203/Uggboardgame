@@ -36,7 +36,17 @@
       "permanent": false
     }
   ],
+  "headers": [
+    {
+      "source": "/go/(.*)",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    }
+  ],
   "rewrites": [
+    {
+      "source": "/go/(.*)",
+      "destination": "/index.html"
+    },
     {
       "source": "/app",
       "destination": "/app/index.html"
