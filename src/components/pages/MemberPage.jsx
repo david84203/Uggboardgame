@@ -831,6 +831,16 @@ function MemberCard({ member, onLogout, allGames = [], onNavigate }) {
             <span className="text-stone-300 text-lg">›</span>
           </button>
 
+          {/* 會員身分看不到店員分頁；兼會員的店員從這裡切去店員專區用手機登入 */}
+          {!displayMember.isOwner && (
+            <button
+              onClick={() => onNavigate('staff')}
+              className="w-full text-center text-sm text-stone-400 underline py-1"
+            >
+              我是店員 → 店員登入
+            </button>
+          )}
+
           {displayMember.isOwner && (
             <button
               onClick={() => onNavigate('booking-admin')}
@@ -894,7 +904,14 @@ export default function MemberPage({ session, allGames = [], onNavigate }) {
     if (!idToken) return
     const r = await memberApi('bind', { body: { idToken }, token: await getIdToken() })
     if (r.ok) await loginLine(idToken)
-    else console.warn('LINE 綁定失敗:', r.status, r.data)
+    else {
+      console.warn('LINE 綁定失敗:', r.status, r.data)
+      // 登入本身成功了，畫面會直接換成會員卡，所以用 alert 讓人知道「下次不會自動登入」
+      const why = r.data?.error === 'already_bound' ? '這個會員已經綁定別的 LINE'
+        : r.data?.error === 'line_in_use' ? '這個 LINE 已經綁定其他會員'
+        : '請稍後再試'
+      alert(`已登入，但 LINE 綁定沒有成功（${why}），下次開啟需要再輸入一次。有問題請找店員。`)
+    }
   }
 
   async function handleLogin(name, phone) {

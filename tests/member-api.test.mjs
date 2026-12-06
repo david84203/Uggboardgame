@@ -264,16 +264,18 @@ describe('M2 限次：同一手機／同一 IP 錯 5 次鎖 15 分鐘', () => {
     const r = await call('login', { body: LOGIN_OK, ip: freshIp() })
     assert.equal(r.statusCode, 200)
   })
-  it('同一 IP：對不同手機各錯一次共 5 次，之後同 IP 用正確資料也被鎖（429）', async () => {
+  it('同一 IP：對不同手機各錯一次，5 次還不鎖（店內共用 WiFi），共 20 次後同 IP 用正確資料被鎖（429）', async () => {
     const ip = '203.0.113.50'
     for (let i = 0; i < 5; i++) await wrong(`09110000${10 + i}`.slice(0, 10), ip)
+    assert.equal((await call('login', { body: LOGIN_OK, ip })).statusCode, 200, '同 IP 錯 5 次不該鎖')
+    for (let i = 5; i < 20; i++) await wrong(`09110000${10 + i}`.slice(0, 10), ip)
     const locked = await call('login', { body: { name: '李小美', phone: '0987654321' }, ip })
     assert.equal(locked.statusCode, 429)
     assert.ok(!locked.body?.token)
   })
   it('同一 IP 鎖定不波及其他 IP', async () => {
     const ip = '203.0.113.51'
-    for (let i = 0; i < 5; i++) await wrong(`09120000${10 + i}`.slice(0, 10), ip)
+    for (let i = 0; i < 20; i++) await wrong(`09120000${10 + i}`.slice(0, 10), ip)
     const r = await call('login', { body: LOGIN_OK, ip: freshIp() })
     assert.equal(r.statusCode, 200)
   })
@@ -499,6 +501,20 @@ describe('M7 預約通知代呼叫（notify／confirm／cancel／decline）', ()
       assert.ok(!JSON.stringify(r.body ?? '').includes(GAS_SECRET), '回應洩漏 GAS 密鑰')
     })
   }
+  it('客人 notify 同一筆預約只送一次（防狂刷 LINE 推播），店長不受限', async () => {
+    const r1 = await call('notify', { body: { bookingId: 'bk1' } })
+    const r2 = await call('notify', { body: { bookingId: 'bk1' } })
+    assert.ok(r1.statusCode < 400 && r2.statusCode < 400, `實得 ${r1.statusCode}/${r2.statusCode}`)
+    assert.equal(gasCalls.length, 1, '第二次不該再呼叫 GAS')
+    const tok = await mintFirebaseToken('ownernotify', { role: 'owner' })
+    await call('notify', { token: tok, body: { bookingId: 'bk1' } })
+    assert.equal(gasCalls.length, 2, '店長照樣可以重送')
+  })
+  it('客人 cancel：預約還沒取消 → 409，不呼叫 GAS', async () => {
+    const r = await call('cancel', { body: { bookingId: 'bk1' } })
+    assert.equal(r.statusCode, 409)
+    assert.equal(gasCalls.length, 0)
+  })
   it('一般請求完全不帶 GAS 密鑰回前端（login 回應也不含）', async () => {
     const r = await call('login', { body: LOGIN_OK })
     assert.ok(!JSON.stringify(r.body ?? '').includes(GAS_SECRET))

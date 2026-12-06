@@ -3,10 +3,13 @@
 import crypto from 'node:crypto'
 import { getApps, getApp, initializeApp, cert } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
-import { getFirestore } from 'firebase-admin/firestore'
+import { getFirestore, FieldValue } from 'firebase-admin/firestore'
 
 const LOCK_MS = 15 * 60 * 1000
 const MAX_FAILS = 5
+// 店內 WiFi 大家同一個 IP：IP 只當輔助，門檻放寬，主鎖靠手機
+const IP_MAX_FAILS = 20
+const maxFails = (key) => (key.includes('-ip:') ? IP_MAX_FAILS : MAX_FAILS)
 const PREFIX_END = ''
 
 function adminApp() {
@@ -44,7 +47,7 @@ async function recordFail(keys) {
       const now = Date.now()
       const inWindow = d.windowStart && now - d.windowStart < LOCK_MS
       const count = (inWindow ? d.count || 0 : 0) + 1
-      if (count >= MAX_FAILS) t.set(ref, { count: 0, windowStart: 0, lockedUntil: now + LOCK_MS })
+      if (count >= maxFails(k)) t.set(ref, { count: 0, windowStart: 0, lockedUntil: now + LOCK_MS })
       else t.set(ref, { count, windowStart: inWindow ? d.windowStart : now, lockedUntil: d.lockedUntil || 0 })
     })
   }))
@@ -251,13 +254,30 @@ async function bookingNotify(action, req, res, body) {
   if (!snap.exists) return res.status(404).json({ error: 'not_found' })
   const b = snap.data()
   if (!isStr(b.date) || !isStr(b.time)) return res.status(422).json({ error: 'bad_booking' })
+  // 客人（非店長）只能觸發一次通知／一次取消日曆，免得有人拿自己的預約 id 狂刷 LINE 推播
+  let flagRef = null, flag = ''
+  if (t?.role !== 'owner') {
+    if (action === 'cancel' && b.status !== 'cancelled') return res.status(409).json({ error: 'not_cancelled' })
+    flag = action === 'cancel' ? 'gasCancelAt' : (b.status === 'cancelled' ? 'notifiedCancelAt' : 'notifiedNewAt')
+    flagRef = snap.ref
+    const claimed = await db().runTransaction(async (tx) => {
+      const cur = (await tx.get(flagRef)).data() || {}
+      if (cur[flag]) return false
+      tx.update(flagRef, { [flag]: Date.now() })
+      return true
+    })
+    if (!claimed) return res.status(200).json({ ok: true, deduped: true })
+  }
   const { start, end } = bookingRange(b.date, b.time)
-  return res.status(200).json(await callGas(action, {
+  const result = await callGas(action, {
     id, name: b.name, phone: b.phone, people: b.people, floor: b.floor, note: b.note, firstVisit: b.firstVisit,
     lineUserId: b.lineUserId || null, date: b.date, time: b.time, start: start.toISOString(), end: end.toISOString(),
     calendarEventId: b.calendarEventId || null, reason: b.reason || '',
     kind: action === 'notify' && b.status === 'cancelled' ? 'cancelled' : 'new',
-  }))
+  })
+  // 沒送成功就把旗標收回，讓客人重試得了
+  if (flagRef && !result?.ok) await flagRef.update({ [flag]: FieldValue.delete() }).catch(() => {})
+  return res.status(200).json(result)
 }
 
 const POST_ACTIONS = { login, staffLogin, bind }
