@@ -205,6 +205,8 @@ async function borrowed(req, res) {
     }
     out.rentedTimes = { byId, byName }
   }
+  // 不用登入就能打：讓 CDN 擋 1 分鐘，免得被連打時每次都整批讀 rentals
+  res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=60')
   return res.status(200).json(out)
 }
 

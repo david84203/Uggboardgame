@@ -164,7 +164,9 @@ export default function GroupBoardPage({ member }) {
       fetchPosts()
     } catch (e) {
       console.error(e)
-      alert('發布失敗，請檢查網路後再試一次')
+      alert(member.isStaffOnly && e?.code === 'permission-denied'
+        ? '僅會員可發布揪團，店員身分無法發布'
+        : '發布失敗，請檢查網路後再試一次')
     } finally {
       setSubmitting(false)
     }
